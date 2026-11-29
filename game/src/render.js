@@ -4,6 +4,7 @@
 // after the veil so it stays readable as the room darkens. Every symbol is a canvas
 // path: no emoji, no icon font, no image file.
 import { BREATH, DIAL, FIELD, FONT_BODY, FONT_DISPLAY, PALETTE, RINGS } from './config.js';
+import { ROSTER_LINE, allGuestNames, clockForSettled, currentGuestMood, sleeperLine } from './guests.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -199,7 +200,7 @@ export function createRenderer(canvas, random) {
       const selected = dial.selected === index && !ring.settled;
       context.strokeStyle = selected ? shade(ring.color, 1) : PALETTE.dialTrack;
       context.globalAlpha = selected ? 1 : 0.85;
-      context.lineWidth = selected ? ring.width - 26 : ring.width - 32;
+      context.lineWidth = selected ? ring.width - 28 : ring.width - 32;
       context.beginPath();
       context.arc(DIAL.x, DIAL.y, ring.radius, 0, Math.PI * 2);
       context.stroke();
@@ -221,16 +222,17 @@ export function createRenderer(canvas, random) {
   }
 
   function drawRingNames(dial) {
+    // One column per guest: "Rani · Bulan", with "tertidur" in amber once she sleeps.
     const y = DIAL.y + RINGS[0].radius + 80;
     for (let index = 0; index < dial.rings.length; index += 1) {
       const ring = dial.rings[index];
-      const x = 470 + index * 230;
+      const x = 390 + index * 270;
       context.fillStyle = ring.settled ? '#f6ead0' : PALETTE.muted;
       context.beginPath();
       context.arc(x - 62, y - 6, 6, 0, Math.PI * 2);
       context.fill();
-      text(ring.name, x - 48, y, 22, ring.settled ? PALETTE.text : PALETTE.muted, 'left', FONT_BODY);
-      if (ring.settled) text('sejajar', x + 52, y, 20, PALETTE.dialMarker, 'left', FONT_BODY);
+      text(`${ring.guest} · ${ring.name}`, x - 48, y, 20, ring.settled ? PALETTE.text : PALETTE.muted, 'left', FONT_BODY);
+      if (ring.settled) text('tertidur', x + 118, y, 18, PALETTE.dialMarker, 'left', FONT_BODY);
     }
   }
 
@@ -264,9 +266,9 @@ export function createRenderer(canvas, random) {
     const muted = state.dimming.brightness < 0.6 ? PALETTE.text : PALETTE.muted;
     if (screen === SCREEN_TITLE) {
       text('Lullock', FIELD.width / 2, 88, 66, PALETTE.text, 'center', FONT_DISPLAY);
-      text('Putaran Terakhir di Kamar 23.40', FIELD.width / 2, 128, 26, PALETTE.muted, 'center', FONT_BODY);
-      text('Putar tiga cincin bulan Nina sampai simbolnya sejajar.', FIELD.width / 2, 170, 22, muted, 'center', FONT_BODY);
-      text('Tiap cincin yang sejajar meredupkan lampu dan melembutkan lagunya.', FIELD.width / 2, 198, 22, muted, 'center', FONT_BODY);
+      text(`${sleeperLine()} — 23:40 sampai tengah malam`, FIELD.width / 2, 126, 26, PALETTE.muted, 'center', FONT_BODY);
+      text(ROSTER_LINE, FIELD.width / 2, 162, 22, muted, 'center', FONT_BODY);
+      text('Putar tiga cincin Nina sampai sejajar; tiap tamu yang tertidur meredupkan kamar.', FIELD.width / 2, 192, 18, muted, 'center', FONT_BODY);
       drawRingNames(state.dial);
       context.fillStyle = '#3a2f1e';
       context.fillRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
@@ -278,7 +280,10 @@ export function createRenderer(canvas, random) {
     }
 
     if (screen === SCREEN_PLAY) {
-      text('Kamar 23.40 — hujan di luar, Nina berputar pelan', 40, 44, 20, muted, 'left', FONT_BODY);
+      // The wall clock: it only marks the night walking on, one step per guest
+      // who falls asleep. No countdown, no score, nothing to beat.
+      text(`${clockForSettled(state.dial.settledCount)} · ${sleeperLine()}`, 40, 44, 22, PALETTE.text, 'left', FONT_BODY);
+      text(currentGuestMood(state.dial), 40, 74, 19, muted, 'left', FONT_BODY);
       text(state.audio.muted ? 'Suara: mati (M)' : 'Suara: nyala (M)', MUTE_BUTTON.x + 8, MUTE_BUTTON.y + 25, 18, muted, 'left', FONT_BODY);
       drawRingNames(state.dial);
       text('Seret cincinnya pelan-pelan · 1 2 3 memilih cincin · ← → memutar', FIELD.width / 2, 692, 19, muted, 'center', FONT_BODY);
@@ -296,14 +301,15 @@ export function createRenderer(canvas, random) {
       context.beginPath();
       context.arc(DIAL.x, DIAL.y - 20, radius, 0, Math.PI * 2);
       context.fill();
+      text('00:00 · tengah malam — Nina memainkan nada terakhir', FIELD.width / 2, 56, 22, muted, 'center', FONT_BODY);
       text(state.breathing.label, FIELD.width / 2, 92, 44, PALETTE.text, 'center', FONT_DISPLAY);
       text(`Napas ke ${Math.min(state.breathing.done + 1, BREATH.count)} dari ${BREATH.count} — ikuti lingkarannya`, FIELD.width / 2, 640, 20, muted, 'center', FONT_BODY);
       return;
     }
 
     // SCREEN_DONE
-    text('Nina berhenti berputar.', FIELD.width / 2, 300, 48, PALETTE.text, 'center', FONT_DISPLAY);
-    text('Selamat tidur.', FIELD.width / 2, 356, 26, PALETTE.muted, 'center', FONT_BODY);
+    text('Mara tertidur.', FIELD.width / 2, 300, 48, PALETTE.text, 'center', FONT_DISPLAY);
+    text(`${allGuestNames()} ikut tertidur — kamar gelap, Nina diam.`, FIELD.width / 2, 356, 26, PALETTE.muted, 'center', FONT_BODY);
     context.fillStyle = '#3a2f1e';
     context.fillRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
     context.strokeStyle = PALETTE.dialMarker;

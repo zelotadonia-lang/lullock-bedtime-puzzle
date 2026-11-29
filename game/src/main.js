@@ -78,17 +78,17 @@ function runGame() {
     state.dimming = createDimming();
     state.breathing = createBreathing();
     screen = SCREEN_PLAY;
-    announce('Playing. Turn Nina\u2019s rings slowly until each symbol lines up at the top.');
+    announce('Playing. Mara is in Room 23. Turn Nina\u2019s rings slowly; each night guest who falls asleep dims the room toward midnight.');
   }
 
   function beginBreathing() {
     screen = SCREEN_BREATHING;
-    announce('All three rings are lined up. Breathe in, breathe out.');
+    announce('Midnight. Rani, Bimo and Sari are asleep. Breathe in, breathe out; Nina plays her last note.');
   }
 
   function endSession() {
     screen = SCREEN_DONE;
-    announce('The session is done. Nina has stopped turning. Sleep well.');
+    announce('The session is done. Mara is asleep, and so are Rani, Bimo and Sari. Sleep well.');
   }
 
   function handleActions() {
@@ -119,7 +119,7 @@ function runGame() {
         if (settled) {
           dimTowardSettled(state.dimming, state.dial.settledCount);
           playSettleChime(state.audio);
-          announce(`${settled.name} is lined up. The lamp dims a little.`);
+          announce(`${settled.guest} is asleep. The lamp dims a little; the clock moves toward midnight.`);
         }
       }
       if (state.dragTarget !== null && input.isDragging()) {
@@ -127,7 +127,7 @@ function runGame() {
         if (settled) {
           dimTowardSettled(state.dimming, state.dial.settledCount);
           playSettleChime(state.audio);
-          announce(`${settled.name} is lined up. The lamp dims a little.`);
+          announce(`${settled.guest} is asleep. The lamp dims a little; the clock moves toward midnight.`);
         }
       }
       if (state.dial.allSettled && state.dimming.level >= state.dimming.target - 0.02) beginBreathing();

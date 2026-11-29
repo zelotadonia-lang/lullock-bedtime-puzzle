@@ -10,11 +10,36 @@ export const STEP = 1 / 60;
 /** Centre of Nina's dial, and the three rings from outside in. */
 export const DIAL = { x: 700, y: 400 };
 
+/**
+ * The three night guests, one per ring. Each guest is a restless thought with a
+ * mood the player can read and a ring that behaves its own way:
+ * - Rani si Daftar (the to-do list): her ring drifts slowly forward, floating on.
+ * - Bimo si Besok (tomorrow's worry): his ring drifts back, away from the marker.
+ * - Sari si Lagu (the earworm): her ring pulls the other two along as it turns,
+ *   and when she falls asleep every ring goes still.
+ * `drift` names the behaviour; dial.js owns what it does.
+ */
 export const RINGS = [
-  { name: 'Bulan', symbol: 'moon', radius: 140, width: 46, start: -2.1, color: '#e8d9a0' },
-  { name: 'Bintang', symbol: 'star', radius: 96, width: 44, start: 1.9, color: '#c9d6f2' },
-  { name: 'Awan', symbol: 'cloud', radius: 52, width: 42, start: 2.6, color: '#b8c4c9' },
+  { name: 'Bulan', symbol: 'moon', radius: 140, width: 46, start: -2.1, color: '#e8d9a0',
+    guest: 'Rani', guestTitle: 'si Daftar', mood: 'daftarnya belum selesai', drift: 'forward' },
+  { name: 'Bintang', symbol: 'star', radius: 96, width: 44, start: 1.9, color: '#c9d6f2',
+    guest: 'Bimo', guestTitle: 'si Besok', mood: 'pikirannya berbalik arah', drift: 'away' },
+  { name: 'Awan', symbol: 'cloud', radius: 52, width: 42, start: 2.6, color: '#b8c4c9',
+    guest: 'Sari', guestTitle: 'si Lagu', mood: 'lagunya menarik cincin lain', drift: 'pull' },
 ];
+
+/** The wall clock: one step per guest who falls asleep, 23:40 to midnight. */
+export const CLOCK = ['23:40', '23:47', '23:54', '00:00'];
+
+/** The sleeper and her room, named on the title screen and in the play text. */
+export const SLEEPER = { name: 'Mara', room: 'Kamar 23' };
+
+/** How strongly Sari's ring pulls the other unsettled rings as it turns. */
+export const PULL = 0.25;
+/** Rani's ring drifts forward this fast, radians per second. */
+export const DRIFT_FORWARD = 0.02;
+/** Bimo's ring drifts away from the marker this fast, radians per second. */
+export const DRIFT_AWAY = 0.035;
 
 /** How close a symbol must be to the top marker to settle, in radians. */
 export const SNAP = 0.07;
