@@ -1,14 +1,12 @@
-// Nina's dial: three concentric rings, each carrying one sleep symbol and one
-// night guest. A ring turns slowly, by drag or by keys, and settles when its
-// symbol reaches the marker at the top. Settling is the whole puzzle: no score,
-// no timer, no fail state. A settled ring locks and never turns again.
+// Nina's rings: three concentric rings on the round window, each carrying one
+// sleep symbol. A ring turns slowly, by drag or by keys, and meets the moon
+// when its symbol faces the moon where the moon rests. Meeting is the whole
+// puzzle: no score, no timer, no fail state. A ring that has met the moon
+// locks and never turns again.
 //
-// Each guest's ring behaves its own way (see config.js RINGS):
-// - Rani (forward) drifts slowly onward, floating.
-// - Bimo (away) drifts back, away from the marker, so the player keeps turning.
-// - Sari (pull) tugs the other unsettled rings along as she turns, and when she
-//   falls asleep the whole dial goes still: every ring stops drifting.
-import { DRAG_FOLLOW, DRAG_SPEED, DRIFT_AWAY, DRIFT_FORWARD, KEY_SPEED, PULL, RINGS, SNAP } from './config.js';
+// The rings never turn on their own. The moon is the only thing that moves,
+// and it waits at each rest: the player is never chased and never chases.
+import { DRAG_FOLLOW, DRAG_SPEED, KEY_SPEED, RINGS, SNAP } from './config.js';
 
 /** Smallest signed angle from `from` to `to`, in (-PI, PI]. */
 export function angleDifference(to, from) {
@@ -25,10 +23,6 @@ export function createDial() {
     radius: def.radius,
     width: def.width,
     color: def.color,
-    guest: def.guest,
-    guestTitle: def.guestTitle,
-    mood: def.mood,
-    drift: def.drift,
     angle: def.start,
     settled: false,
   }));
@@ -36,9 +30,7 @@ export function createDial() {
     rings,
     /** Index of the ring the player is turning now (outer ring first). */
     selected: 0,
-    /** True once Sari falls asleep: the dial goes still, no ring drifts. */
-    quiet: false,
-    /** How many rings have settled. */
+    /** How many rings have met the moon. */
     get settledCount() {
       return rings.reduce((sum, ring) => sum + (ring.settled ? 1 : 0), 0);
     },
@@ -50,49 +42,40 @@ export function createDial() {
 
 /**
  * Turn the selected ring toward `targetAngle` by at most the drag cap this step.
- * Sari's ring pulls the other unsettled rings a little with it.
- * Returns the ring that settled on this call, or null.
+ * `stationAngle` is the angle the moon rests at; `moonResting` says whether the
+ * moon is waiting there now. Returns the ring that met the moon, or null.
  */
-export function turnDialToward(dial, targetAngle, dt) {
+export function turnDialToward(dial, targetAngle, dt, stationAngle, moonResting) {
   const ring = dial.rings[dial.selected];
   if (!ring || ring.settled) return null;
   const wanted = angleDifference(targetAngle, ring.angle);
   const maxStep = DRAG_SPEED * dt;
   const step = Math.max(-maxStep, Math.min(maxStep, wanted * DRAG_FOLLOW));
   ring.angle += step;
-  pullOtherRings(dial, ring, step);
-  return settleIfAligned(dial, ring);
-}
-
-/** Turn the selected ring by keys, in `direction` (-1 or 1). Returns the ring that settled, or null. */
-export function turnDialByKeys(dial, direction, dt) {
-  const ring = dial.rings[dial.selected];
-  if (!ring || ring.settled) return null;
-  const step = direction * KEY_SPEED * dt;
-  ring.angle += step;
-  pullOtherRings(dial, ring, step);
-  return settleIfAligned(dial, ring);
+  return settleIfAligned(dial, ring, stationAngle, moonResting);
 }
 
 /**
- * Sari's pull: when her ring turns, the other unsettled rings follow a little.
- * Settled rings never move. Other guests pull nothing.
+ * Turn the selected ring by keys, in `direction` (-1 or 1).
+ * Returns the ring that met the moon, or null.
  */
-function pullOtherRings(dial, ring, step) {
-  if (ring.drift !== 'pull') return;
-  for (const other of dial.rings) {
-    if (other !== ring && !other.settled) other.angle += step * PULL;
-  }
+export function turnDialByKeys(dial, direction, dt, stationAngle, moonResting) {
+  const ring = dial.rings[dial.selected];
+  if (!ring || ring.settled) return null;
+  ring.angle += direction * KEY_SPEED * dt;
+  return settleIfAligned(dial, ring, stationAngle, moonResting);
 }
 
-/** Snap a ring to the marker and lock it when its symbol is close enough. */
-export function settleIfAligned(dial, ring) {
-  if (ring.settled) return null;
-  if (Math.abs(angleDifference(0, ring.angle)) <= SNAP) {
-    ring.angle = 0;
+/**
+ * Lock a ring in when its symbol faces the moon at the moon's rest. The moon
+ * must be resting: a symbol that arrives while the moon is still gliding waits
+ * for it, it does not chase it.
+ */
+export function settleIfAligned(dial, ring, stationAngle, moonResting) {
+  if (ring.settled || !moonResting) return null;
+  if (Math.abs(angleDifference(stationAngle, ring.angle)) <= SNAP) {
+    ring.angle = stationAngle;
     ring.settled = true;
-    // Sari falling asleep locks the room: every ring stops drifting.
-    if (ring.drift === 'pull') dial.quiet = true;
     // Hand the next unturned ring to the player without them asking.
     const next = dial.rings.findIndex((candidate) => !candidate.settled);
     dial.selected = next === -1 ? dial.selected : next;
@@ -101,7 +84,7 @@ export function settleIfAligned(dial, ring) {
   return null;
 }
 
-/** Pick a ring by its distance from the dial centre: the nearest ring's band wins. */
+/** Pick a ring by its distance from the window centre: the nearest ring's band wins. */
 export function pickRing(dial, x, y, centreX, centreY) {
   const distance = Math.hypot(x - centreX, y - centreY);
   let best = -1;
@@ -116,18 +99,4 @@ export function pickRing(dial, x, y, centreX, centreY) {
     }
   }
   return best;
-}
-
-/**
- * Each guest's idle drift: Rani's ring floats slowly onward, Bimo's slips back
- * away from the marker, Sari's holds still. Once Sari is asleep the dial is
- * quiet and nothing drifts. Slow on purpose, and never a jump.
- */
-export function driftDial(dial, dt, time) {
-  if (dial.quiet) return;
-  for (const ring of dial.rings) {
-    if (ring.settled) continue;
-    if (ring.drift === 'forward') ring.angle += DRIFT_FORWARD * dt;
-    else if (ring.drift === 'away') ring.angle += Math.sign(ring.angle) * DRIFT_AWAY * dt;
-  }
 }

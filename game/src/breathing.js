@@ -31,7 +31,7 @@ export function createBreathing() {
       return 1 - 0.65 * (t * t);
     },
     get label() {
-      return this.inhaling ? 'Tarik napas…' : 'Hembuskan…';
+      return this.inhaling ? 'Breathe in…' : 'Breathe out…';
     },
     get finished() {
       return this.done >= BREATH.count;

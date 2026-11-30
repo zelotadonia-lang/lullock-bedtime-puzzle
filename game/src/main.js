@@ -3,17 +3,18 @@
 // there. The session moves between four screens: title, play, breathing and done.
 // There is no score, no timer and no fail state anywhere in the loop.
 //
-// ?seed=N fixes the rain and the starting angles. ?shot=start|play|end (with &seed=N)
-// stages that scene instead of running the loop, paints it twice and sets
-// window.__shotReady for a screenshot.
+// ?seed=N fixes the rain, the stars and the starting angles. ?shot=start|play|end
+// (with &seed=N) stages that scene instead of running the loop, paints it twice
+// and sets window.__shotReady for a screenshot.
 import { STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createDial, driftDial, turnDialByKeys, turnDialToward } from './dial.js';
+import { createDial, turnDialByKeys, turnDialToward } from './dial.js';
 import { createDimming, dimTowardSettled, stepDimming } from './dimming.js';
 import { createBreathing, stepBreathing } from './breathing.js';
 import { createAudio, playSettleChime, setAudioLevel, startAudio, toggleMute } from './audio.js';
 import { ACTION_CONFIRM, ACTION_MUTE, createInput } from './input.js';
 import { MUTE_BUTTON, SCREEN_BREATHING, SCREEN_DONE, SCREEN_PLAY, SCREEN_TITLE, START_BUTTON, createRenderer } from './render.js';
+import { createMoon, startGlide, startSetting, stationAngle, stepMoon } from './moon.js';
 import { stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
@@ -31,6 +32,7 @@ const renderer = createRenderer(canvas, random);
 
 const state = {
   dial: createDial(),
+  moon: createMoon(),
   dimming: createDimming(),
   breathing: createBreathing(),
   audio: createAudio(),
@@ -75,20 +77,21 @@ function runGame() {
   function startSession() {
     startAudio(state.audio);
     state.dial = createDial();
+    state.moon = createMoon();
     state.dimming = createDimming();
     state.breathing = createBreathing();
     screen = SCREEN_PLAY;
-    announce('Playing. Mara is in Room 23. Turn Nina\u2019s rings slowly; each night guest who falls asleep dims the room toward midnight.');
+    announce('Playing. The moon rests at the top of the window. Turn Nina\u2019s rings slowly; each symbol that meets the moon dims the room.');
   }
 
   function beginBreathing() {
     screen = SCREEN_BREATHING;
-    announce('Midnight. Rani, Bimo and Sari are asleep. Breathe in, breathe out; Nina plays her last note.');
+    announce('The moon has set. Breathe in, breathe out; Nina plays her last note.');
   }
 
   function endSession() {
     screen = SCREEN_DONE;
-    announce('The session is done. Mara is asleep, and so are Rani, Bimo and Sari. Sleep well.');
+    announce('The session is done. The moon has set and the room is dark. Sleep well.');
   }
 
   function handleActions() {
@@ -103,34 +106,38 @@ function runGame() {
     }
   }
 
+  /** One ring met the moon: dim the room, chime, and move the moon on. */
+  function onMeeting(ring) {
+    dimTowardSettled(state.dimming, state.dial.settledCount);
+    playSettleChime(state.audio);
+    if (state.dial.settledCount < 3) {
+      startGlide(state.moon);
+      announce(`The ${ring.name.toLowerCase()} meets the moon. The lamp dims a little; the moon moves to its next rest.`);
+    } else {
+      startSetting(state.moon);
+      announce(`The ${ring.name.toLowerCase()} meets the moon. The lamp dims; the moon is setting.`);
+    }
+  }
+
   function step() {
     state.time += STEP;
     stepDimming(state.dimming, STEP);
+    stepMoon(state.moon, STEP);
     setAudioLevel(state.audio, state.dimming.musicLevel);
-    if (screen === SCREEN_TITLE) {
-      driftDial(state.dial, STEP, state.time);
-      return;
-    }
+    if (screen === SCREEN_TITLE) return;
     if (screen === SCREEN_PLAY) {
-      driftDial(state.dial, STEP, state.time);
+      const target = stationAngle(state.moon);
+      const resting = state.moon.resting;
       const direction = input.keyDirection();
       if (direction !== 0) {
-        const settled = turnDialByKeys(state.dial, direction, STEP);
-        if (settled) {
-          dimTowardSettled(state.dimming, state.dial.settledCount);
-          playSettleChime(state.audio);
-          announce(`${settled.guest} is asleep. The lamp dims a little; the clock moves toward midnight.`);
-        }
+        const settled = turnDialByKeys(state.dial, direction, STEP, target, resting);
+        if (settled) onMeeting(settled);
       }
       if (state.dragTarget !== null && input.isDragging()) {
-        const settled = turnDialToward(state.dial, state.dragTarget, STEP);
-        if (settled) {
-          dimTowardSettled(state.dimming, state.dial.settledCount);
-          playSettleChime(state.audio);
-          announce(`${settled.guest} is asleep. The lamp dims a little; the clock moves toward midnight.`);
-        }
+        const settled = turnDialToward(state.dial, state.dragTarget, STEP, target, resting);
+        if (settled) onMeeting(settled);
       }
-      if (state.dial.allSettled && state.dimming.level >= state.dimming.target - 0.02) beginBreathing();
+      if (state.dial.allSettled && state.moon.set) beginBreathing();
       return;
     }
     if (screen === SCREEN_BREATHING) {

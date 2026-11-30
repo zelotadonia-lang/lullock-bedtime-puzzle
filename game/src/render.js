@@ -3,8 +3,11 @@
 // light, then one dark veil is laid over it at the dim level, and the text is drawn
 // after the veil so it stays readable as the room darkens. Every symbol is a canvas
 // path: no emoji, no icon font, no image file.
-import { BREATH, DIAL, FIELD, FONT_BODY, FONT_DISPLAY, PALETTE, RINGS } from './config.js';
-import { ROSTER_LINE, allGuestNames, clockForSettled, currentGuestMood, sleeperLine } from './guests.js';
+//
+// The dial is the round window: the night sky, the moon and the rain live inside
+// it, clipped to its circle, and Nina's three rings turn on it like its frames.
+import { BREATH, DIAL, FIELD, FONT_BODY, FONT_DISPLAY, MOON, PALETTE, RINGS, WINDOW } from './config.js';
+import { moonPosition } from './moon.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -16,9 +19,11 @@ export const START_BUTTON = { x: 480, y: 654, width: 320, height: 54 };
 /** The mute toggle, top right. */
 export const MUTE_BUTTON = { x: 1130, y: 16, width: 130, height: 36 };
 
-const WINDOW_RECT = { x: 92, y: 104, width: 236, height: 316 };
 const LAMP = { x: 1096, y: 300 };
 const BOX = { x: 120, y: 560, width: 116, height: 64 };
+
+/** Where the moon rests, in words, one per station: top, low right, low left. */
+const STATION_WORDS = ['at the top of the window', 'low on the right', 'low on the left'];
 
 function shade(hex, factor) {
   const value = Number.parseInt(hex.slice(1), 16);
@@ -31,12 +36,24 @@ function shade(hex, factor) {
 export function createRenderer(canvas, random) {
   const context = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
+  // Stars over the window: fixed seeds, scattered inside the circle.
+  const stars = [];
+  for (let i = 0; i < 44; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const radius = Math.sqrt(random()) * (WINDOW.radius - 16);
+    stars.push({
+      x: DIAL.x + Math.cos(angle) * radius,
+      y: DIAL.y + Math.sin(angle) * radius,
+      size: 1 + random() * 1.6,
+      alpha: 0.35 + random() * 0.5,
+    });
+  }
   // Rain drops over the window: fixed seeds, falling slowly, looping forever.
   const drops = [];
   for (let i = 0; i < 42; i += 1) {
     drops.push({
-      x: WINDOW_RECT.x + 8 + random() * (WINDOW_RECT.width - 16),
-      y: WINDOW_RECT.y + random() * WINDOW_RECT.height,
+      x: DIAL.x - WINDOW.radius + 8 + random() * (WINDOW.radius * 2 - 16),
+      y: DIAL.y - WINDOW.radius + random() * (WINDOW.radius * 2),
       speed: 26 + random() * 30,
       length: 10 + random() * 14,
     });
@@ -64,75 +81,27 @@ export function createRenderer(canvas, random) {
     context.fillText(value, x, y);
   }
 
-  function drawWindow(time) {
-    context.fillStyle = PALETTE.windowSky;
-    context.fillRect(WINDOW_RECT.x, WINDOW_RECT.y, WINDOW_RECT.width, WINDOW_RECT.height);
-    // The moon outside, half-hidden by the frame.
+  function drawMoon(state) {
+    const position = moonPosition(state.moon);
+    if (!position) return;
+    const halo = context.createRadialGradient(position.x, position.y, 4, position.x, position.y, 64);
+    const glow = state.moon.resting ? 0.5 : 0.32;
+    halo.addColorStop(0, `rgba(233,228,200,${glow})`);
+    halo.addColorStop(1, 'rgba(233,228,200,0)');
+    context.fillStyle = halo;
+    context.beginPath();
+    context.arc(position.x, position.y, 64, 0, Math.PI * 2);
+    context.fill();
+    // The moon itself: a pale disc with one quiet shadow, so it reads as a moon
+    // and not a lamp.
     context.fillStyle = PALETTE.moon;
     context.beginPath();
-    context.arc(WINDOW_RECT.x + WINDOW_RECT.width - 52, WINDOW_RECT.y + 58, 26, 0, Math.PI * 2);
+    context.arc(position.x, position.y, MOON.size, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = PALETTE.windowSky;
+    context.fillStyle = 'rgba(58,74,114,0.35)';
     context.beginPath();
-    context.arc(WINDOW_RECT.x + WINDOW_RECT.width - 42, WINDOW_RECT.y + 50, 22, 0, Math.PI * 2);
+    context.arc(position.x - 5, position.y - 3, 6, 0, Math.PI * 2);
     context.fill();
-    // Rain: slow streaks sliding down the glass.
-    context.strokeStyle = PALETTE.rain;
-    context.globalAlpha = 0.5;
-    context.lineWidth = 1.5;
-    for (const drop of drops) {
-      const y = WINDOW_RECT.y + ((drop.y - WINDOW_RECT.y + time * drop.speed) % WINDOW_RECT.height);
-      context.beginPath();
-      context.moveTo(drop.x, y);
-      context.lineTo(drop.x - 3, y + drop.length);
-      context.stroke();
-    }
-    context.globalAlpha = 1;
-    // Frame: two bars and a sill.
-    context.fillStyle = PALETTE.windowFrame;
-    context.fillRect(WINDOW_RECT.x + WINDOW_RECT.width / 2 - 5, WINDOW_RECT.y, 10, WINDOW_RECT.height);
-    context.fillRect(WINDOW_RECT.x, WINDOW_RECT.y + WINDOW_RECT.height / 2 - 5, WINDOW_RECT.width, 10);
-    context.fillRect(WINDOW_RECT.x - 10, WINDOW_RECT.y + WINDOW_RECT.height, WINDOW_RECT.width + 20, 10);
-  }
-
-  function drawLamp(lampGlow) {
-    if (lampGlow <= 0.02) return;
-    const glow = context.createRadialGradient(LAMP.x, LAMP.y, 10, LAMP.x, LAMP.y, 190);
-    glow.addColorStop(0, `rgba(232,185,106,${0.5 * lampGlow})`);
-    glow.addColorStop(1, 'rgba(232,185,106,0)');
-    context.fillStyle = glow;
-    context.beginPath();
-    context.arc(LAMP.x, LAMP.y, 190, 0, Math.PI * 2);
-    context.fill();
-    // The lamp itself: a small standing lamp, shade and stem.
-    context.fillStyle = PALETTE.lampShade;
-    context.beginPath();
-    context.moveTo(LAMP.x - 34, LAMP.y - 26);
-    context.lineTo(LAMP.x + 34, LAMP.y - 26);
-    context.lineTo(LAMP.x + 22, LAMP.y + 18);
-    context.lineTo(LAMP.x - 22, LAMP.y + 18);
-    context.closePath();
-    context.fill();
-    context.fillStyle = '#6e5636';
-    context.fillRect(LAMP.x - 3, LAMP.y + 18, 6, 96);
-    context.fillRect(LAMP.x - 26, LAMP.y + 114, 52, 6);
-  }
-
-  function drawMusicBox() {
-    context.fillStyle = PALETTE.boxWood;
-    context.fillRect(BOX.x, BOX.y, BOX.width, BOX.height);
-    context.fillStyle = PALETTE.boxLid;
-    context.fillRect(BOX.x, BOX.y - 12, BOX.width, 14);
-    context.strokeStyle = '#c9a86a';
-    context.lineWidth = 2;
-    context.strokeRect(BOX.x + 8, BOX.y + 10, BOX.width - 16, BOX.height - 20);
-    // The crank on its side, still.
-    context.beginPath();
-    context.moveTo(BOX.x + BOX.width, BOX.y + 32);
-    context.lineTo(BOX.x + BOX.width + 18, BOX.y + 32);
-    context.lineTo(BOX.x + BOX.width + 18, BOX.y + 18);
-    context.stroke();
-    text('Nina', BOX.x + BOX.width / 2, BOX.y + BOX.height + 26, 20, PALETTE.muted, 'center', FONT_BODY);
   }
 
   function drawMoonSymbol(x, y, radius, color) {
@@ -176,54 +145,114 @@ export function createRenderer(canvas, random) {
     else drawCloudSymbol(x, y, radius, color);
   }
 
-  function drawDial(dial, time) {
-    // Face and the marker at the top: the marker never moves, the rings do.
-    context.fillStyle = PALETTE.dialFace;
-    context.beginPath();
-    context.arc(DIAL.x, DIAL.y, RINGS[0].radius + 52, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = PALETTE.dialTrack;
-    context.lineWidth = 2;
-    context.beginPath();
-    context.arc(DIAL.x, DIAL.y, RINGS[0].radius + 52, 0, Math.PI * 2);
-    context.stroke();
-    context.fillStyle = PALETTE.dialMarker;
-    context.beginPath();
-    context.moveTo(DIAL.x, DIAL.y - RINGS[0].radius - 62);
-    context.lineTo(DIAL.x - 9, DIAL.y - RINGS[0].radius - 44);
-    context.lineTo(DIAL.x + 9, DIAL.y - RINGS[0].radius - 44);
-    context.closePath();
-    context.fill();
-
+  function drawRings(dial) {
     for (let index = 0; index < dial.rings.length; index += 1) {
       const ring = dial.rings[index];
       const selected = dial.selected === index && !ring.settled;
       context.strokeStyle = selected ? shade(ring.color, 1) : PALETTE.dialTrack;
       context.globalAlpha = selected ? 1 : 0.85;
-      context.lineWidth = selected ? ring.width - 28 : ring.width - 32;
+      context.lineWidth = selected ? ring.width - 20 : ring.width - 24;
       context.beginPath();
       context.arc(DIAL.x, DIAL.y, ring.radius, 0, Math.PI * 2);
       context.stroke();
       context.globalAlpha = 1;
-      // The symbol rides the ring; at angle 0 it sits under the marker.
+      // The symbol rides the ring; at the moon's rest it faces the moon.
       const sx = DIAL.x + Math.sin(ring.angle) * ring.radius;
       const sy = DIAL.y - Math.cos(ring.angle) * ring.radius;
       context.globalAlpha = ring.settled ? 1 : 0.92;
       drawSymbol(ring.symbol, sx, sy, 17, ring.settled ? '#f6ead0' : ring.color);
       context.globalAlpha = 1;
-      // A settled ring keeps a small warm dot under the marker, so its state reads at a glance.
-      if (ring.settled) {
-        context.fillStyle = PALETTE.dialMarker;
-        context.beginPath();
-        context.arc(DIAL.x, DIAL.y - ring.radius, 5, 0, Math.PI * 2);
-        context.fill();
-      }
     }
   }
 
+  function drawRoundWindow(state, time) {
+    // Sky, stars, rain and moon, clipped to the window's circle.
+    context.save();
+    context.beginPath();
+    context.arc(DIAL.x, DIAL.y, WINDOW.radius, 0, Math.PI * 2);
+    context.clip();
+    context.fillStyle = PALETTE.windowSky;
+    context.fillRect(DIAL.x - WINDOW.radius, DIAL.y - WINDOW.radius, WINDOW.radius * 2, WINDOW.radius * 2);
+    for (const star of stars) {
+      context.globalAlpha = star.alpha;
+      context.fillStyle = '#e9e4c8';
+      context.beginPath();
+      context.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+    drawMoon(state);
+    // Rain: slow streaks sliding down the glass.
+    context.strokeStyle = PALETTE.rain;
+    context.globalAlpha = 0.5;
+    context.lineWidth = 1.5;
+    for (const drop of drops) {
+      const y = DIAL.y - WINDOW.radius + ((drop.y - (DIAL.y - WINDOW.radius) + time * drop.speed) % (WINDOW.radius * 2));
+      context.beginPath();
+      context.moveTo(drop.x, y);
+      context.lineTo(drop.x - 3, y + drop.length);
+      context.stroke();
+    }
+    context.globalAlpha = 1;
+    context.restore();
+    // The rings turn on the window like its frames, above the sky.
+    drawRings(state.dial);
+    // The window's own frame: wood outside, one thin brass line inside.
+    context.strokeStyle = PALETTE.windowFrame;
+    context.lineWidth = 12;
+    context.beginPath();
+    context.arc(DIAL.x, DIAL.y, WINDOW.radius + 2, 0, Math.PI * 2);
+    context.stroke();
+    context.strokeStyle = '#c9a86a';
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(DIAL.x, DIAL.y, WINDOW.radius - 8, 0, Math.PI * 2);
+    context.stroke();
+  }
+
+  function drawLamp(lampGlow) {
+    if (lampGlow <= 0.02) return;
+    const glow = context.createRadialGradient(LAMP.x, LAMP.y, 10, LAMP.x, LAMP.y, 190);
+    glow.addColorStop(0, `rgba(232,185,106,${0.5 * lampGlow})`);
+    glow.addColorStop(1, 'rgba(232,185,106,0)');
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(LAMP.x, LAMP.y, 190, 0, Math.PI * 2);
+    context.fill();
+    // The lamp itself: a small standing lamp, shade and stem.
+    context.fillStyle = PALETTE.lampShade;
+    context.beginPath();
+    context.moveTo(LAMP.x - 34, LAMP.y - 26);
+    context.lineTo(LAMP.x + 34, LAMP.y - 26);
+    context.lineTo(LAMP.x + 22, LAMP.y + 18);
+    context.lineTo(LAMP.x - 22, LAMP.y + 18);
+    context.closePath();
+    context.fill();
+    context.fillStyle = '#6e5636';
+    context.fillRect(LAMP.x - 3, LAMP.y + 18, 6, 96);
+    context.fillRect(LAMP.x - 26, LAMP.y + 114, 52, 6);
+  }
+
+  function drawMusicBox() {
+    context.fillStyle = PALETTE.boxWood;
+    context.fillRect(BOX.x, BOX.y, BOX.width, BOX.height);
+    context.fillStyle = PALETTE.boxLid;
+    context.fillRect(BOX.x, BOX.y - 12, BOX.width, 14);
+    context.strokeStyle = '#c9a86a';
+    context.lineWidth = 2;
+    context.strokeRect(BOX.x + 8, BOX.y + 10, BOX.width - 16, BOX.height - 20);
+    // The crank on its side, still.
+    context.beginPath();
+    context.moveTo(BOX.x + BOX.width, BOX.y + 32);
+    context.lineTo(BOX.x + BOX.width + 18, BOX.y + 32);
+    context.lineTo(BOX.x + BOX.width + 18, BOX.y + 18);
+    context.stroke();
+    text('Nina', BOX.x + BOX.width / 2, BOX.y + BOX.height + 26, 20, PALETTE.muted, 'center', FONT_BODY);
+  }
+
   function drawRingNames(dial) {
-    // One column per guest: "Rani · Bulan", with "tertidur" in amber once she sleeps.
-    const y = DIAL.y + RINGS[0].radius + 80;
+    // One column per ring: "Crescent", with "met the moon" in amber once it meets.
+    const y = DIAL.y + WINDOW.radius + 30;
     for (let index = 0; index < dial.rings.length; index += 1) {
       const ring = dial.rings[index];
       const x = 390 + index * 270;
@@ -231,8 +260,8 @@ export function createRenderer(canvas, random) {
       context.beginPath();
       context.arc(x - 62, y - 6, 6, 0, Math.PI * 2);
       context.fill();
-      text(`${ring.guest} · ${ring.name}`, x - 48, y, 20, ring.settled ? PALETTE.text : PALETTE.muted, 'left', FONT_BODY);
-      if (ring.settled) text('tertidur', x + 118, y, 18, PALETTE.dialMarker, 'left', FONT_BODY);
+      text(ring.name, x - 48, y, 20, ring.settled ? PALETTE.text : PALETTE.muted, 'left', FONT_BODY);
+      if (ring.settled) text('· met the moon', x + 52, y, 16, PALETTE.dialMarker, 'left', FONT_BODY);
     }
   }
 
@@ -243,10 +272,25 @@ export function createRenderer(canvas, random) {
     context.fillRect(0, 430, FIELD.width, FIELD.height - 430);
     context.fillStyle = PALETTE.floor;
     context.fillRect(0, 640, FIELD.width, FIELD.height - 640);
-    drawWindow(time);
+    drawRoundWindow(state, time);
     drawLamp(state.dimming.lampGlow);
     drawMusicBox();
-    drawDial(state.dial, time);
+  }
+
+  function moonLine(state) {
+    if (state.moon.phase === 'glide') return 'The moon is moving to its next rest.';
+    if (state.moon.phase === 'setting') return 'The moon is setting.';
+    if (state.moon.phase === 'set') return 'The moon has set.';
+    return `The moon rests ${STATION_WORDS[state.moon.station]}.`;
+  }
+
+  function drawButton(label) {
+    context.fillStyle = '#3a2f1e';
+    context.fillRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
+    context.strokeStyle = PALETTE.dialMarker;
+    context.lineWidth = 2;
+    context.strokeRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
+    text(label, FIELD.width / 2, START_BUTTON.y + 35, 20, PALETTE.text, 'center', FONT_BODY);
   }
 
   /** Paint one frame: the room, the dim veil, then the text for the screen the game is on. */
@@ -265,25 +309,18 @@ export function createRenderer(canvas, random) {
 
     const muted = state.dimming.brightness < 0.6 ? PALETTE.text : PALETTE.muted;
     if (screen === SCREEN_TITLE) {
-      text('Lullock', FIELD.width / 2, 88, 66, PALETTE.text, 'center', FONT_DISPLAY);
-      text(`${sleeperLine()} — 23:40 sampai tengah malam`, FIELD.width / 2, 126, 26, PALETTE.muted, 'center', FONT_BODY);
-      text(ROSTER_LINE, FIELD.width / 2, 162, 22, muted, 'center', FONT_BODY);
-      text('Putar tiga cincin Nina sampai sejajar; tiap tamu yang tertidur meredupkan kamar.', FIELD.width / 2, 192, 18, muted, 'center', FONT_BODY);
+      text('Lullock', FIELD.width / 2, 74, 58, PALETTE.text, 'center', FONT_DISPLAY);
+      text('The moon stops three times over Room 23.', FIELD.width / 2, 112, 24, PALETTE.muted, 'center', FONT_BODY);
+      text('Turn Nina\u2019s three rings so each symbol meets the moon where it rests — crescent, star, cloud. Each meeting dims the room.', FIELD.width / 2, 140, 18, muted, 'center', FONT_BODY);
       drawRingNames(state.dial);
-      context.fillStyle = '#3a2f1e';
-      context.fillRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
-      context.strokeStyle = PALETTE.dialMarker;
-      context.lineWidth = 2;
-      context.strokeRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
-      text('Mulai — klik atau Spasi', FIELD.width / 2, START_BUTTON.y + 35, 20, PALETTE.text, 'center', FONT_BODY);
+      drawButton('Mulai — klik atau Spasi');
       return;
     }
 
     if (screen === SCREEN_PLAY) {
-      // The wall clock: it only marks the night walking on, one step per guest
-      // who falls asleep. No countdown, no score, nothing to beat.
-      text(`${clockForSettled(state.dial.settledCount)} · ${sleeperLine()}`, 40, 44, 22, PALETTE.text, 'left', FONT_BODY);
-      text(currentGuestMood(state.dial), 40, 74, 19, muted, 'left', FONT_BODY);
+      text(moonLine(state), 40, 44, 22, PALETTE.text, 'left', FONT_BODY);
+      const selected = state.dial.rings[state.dial.selected];
+      if (selected) text(`Turn the ${selected.name.toLowerCase()} to face it.`, 40, 74, 19, muted, 'left', FONT_BODY);
       text(state.audio.muted ? 'Suara: mati (M)' : 'Suara: nyala (M)', MUTE_BUTTON.x + 8, MUTE_BUTTON.y + 25, 18, muted, 'left', FONT_BODY);
       drawRingNames(state.dial);
       text('Seret cincinnya pelan-pelan · 1 2 3 memilih cincin · ← → memutar', FIELD.width / 2, 692, 19, muted, 'center', FONT_BODY);
@@ -301,21 +338,16 @@ export function createRenderer(canvas, random) {
       context.beginPath();
       context.arc(DIAL.x, DIAL.y - 20, radius, 0, Math.PI * 2);
       context.fill();
-      text('00:00 · tengah malam — Nina memainkan nada terakhir', FIELD.width / 2, 56, 22, muted, 'center', FONT_BODY);
+      text('The moon has set — Nina plays her last note.', FIELD.width / 2, 56, 22, muted, 'center', FONT_BODY);
       text(state.breathing.label, FIELD.width / 2, 92, 44, PALETTE.text, 'center', FONT_DISPLAY);
-      text(`Napas ke ${Math.min(state.breathing.done + 1, BREATH.count)} dari ${BREATH.count} — ikuti lingkarannya`, FIELD.width / 2, 640, 20, muted, 'center', FONT_BODY);
+      text(`Breath ${Math.min(state.breathing.done + 1, BREATH.count)} of ${BREATH.count} — follow the circle`, FIELD.width / 2, 640, 20, muted, 'center', FONT_BODY);
       return;
     }
 
     // SCREEN_DONE
-    text('Mara tertidur.', FIELD.width / 2, 300, 48, PALETTE.text, 'center', FONT_DISPLAY);
-    text(`${allGuestNames()} ikut tertidur — kamar gelap, Nina diam.`, FIELD.width / 2, 356, 26, PALETTE.muted, 'center', FONT_BODY);
-    context.fillStyle = '#3a2f1e';
-    context.fillRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
-    context.strokeStyle = PALETTE.dialMarker;
-    context.lineWidth = 2;
-    context.strokeRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.width, START_BUTTON.height);
-    text('Putar lagi — klik atau Spasi', FIELD.width / 2, START_BUTTON.y + 35, 20, PALETTE.text, 'center', FONT_BODY);
+    text('The moon has set.', FIELD.width / 2, 300, 48, PALETTE.text, 'center', FONT_DISPLAY);
+    text('Crescent, star and cloud all met the moon — sleep well.', FIELD.width / 2, 356, 26, PALETTE.muted, 'center', FONT_BODY);
+    drawButton('Putar lagi — klik atau Spasi');
   }
 
   resize();
